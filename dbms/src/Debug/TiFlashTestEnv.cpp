@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <Common/config.h>
 #include <Common/UnifiedLogFormatter.h>
 #include <Debug/TiFlashTestEnv.h>
 #include <Flash/Coprocessor/DAGContext.h>
@@ -24,6 +25,9 @@
 #include <Poco/PatternFormatter.h>
 #include <Poco/SplitterChannel.h>
 #include <Server/RaftConfigParser.h>
+#if ENABLE_NEXT_GEN_COLUMNAR
+#include <Storages/ColumnarCancellation.h>
+#endif
 #include <Storages/DeltaMerge/ColumnFile/ColumnFileSchema.h>
 #include <Storages/DeltaMerge/StoragePool/StoragePool.h>
 #include <Storages/DeltaMerge/VersionChain/VersionChain.h>
@@ -175,6 +179,13 @@ void TiFlashTestEnv::addGlobalContext(
 
     auto & path_pool = global_context->getPathPool();
     global_context->getTMTContext().restore(path_pool);
+#if ENABLE_NEXT_GEN_COLUMNAR
+    // The test context does not install a Columnar proxy helper, but unit tests
+    // build Columnar readers directly. Validate the proxy extension here, as the
+    // production start-up does, so a mismatched library fails the test binary
+    // instead of failing on the first token.
+    ColumnarCancellation::validateExtension();
+#endif
 
     global_context->initializeSharedBlockSchemas(10000);
 }

@@ -24,6 +24,9 @@
 #include <Poco/Util/AbstractConfiguration.h>
 #include <Poco/Util/LayeredConfiguration.h>
 #include <Server/ServerInfo.h>
+#if ENABLE_NEXT_GEN_COLUMNAR
+#include <Storages/ColumnarCancellation.h>
+#endif
 #include <Storages/FormatVersion.h>
 #include <Storages/KVStore/FFI/ProxyFFI.h>
 #include <Storages/KVStore/KVStore.h>
@@ -372,6 +375,13 @@ struct ProxyStateMachine
     // However, the raftstore service is not started until we call `startProxyService`.
     void runProxy()
     {
+#if ENABLE_NEXT_GEN_COLUMNAR
+        // The cancellation extension is part of the Columnar proxy ABI. Validate it
+        // before the proxy starts serving, so a proxy built from a different
+        // revision fails start-up instead of failing every Columnar query later.
+        if (proxy_conf.isColumnar())
+            ColumnarCancellation::validateExtension();
+#endif
         if (proxy_conf.isProxyRunnable())
         {
             proxy_runner->run();

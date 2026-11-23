@@ -44,12 +44,16 @@ extern "C" const ColumnarCancellationInterfaces * tiflash_columnar_get_cancellat
 class ColumnarCancellation
 {
 public:
+    /// Validate the Rust-owned extension table exactly once. Call it during
+    /// start-up: a proxy built from a different revision must fail there instead
+    /// of making every columnar query fail later. Repeated calls are cheap and do
+    /// not probe the proxy again.
+    static void validateExtension();
+
     ColumnarCancellation()
-    {
-        interfaces = tiflash_columnar_get_cancellation_interfaces();
-        RUNTIME_CHECK(interfaces && interfaces->version == 1 && interfaces->size >= sizeof(*interfaces));
-        token = interfaces->create();
-    }
+        : interfaces(getInterfaces())
+        , token(interfaces->create())
+    {}
     explicit ColumnarCancellation(std::shared_ptr<ColumnarCancellation> parent_)
         : parent(std::move(parent_))
         , interfaces(parent->interfaces)
@@ -88,6 +92,8 @@ public:
     };
 
 private:
+    static const ColumnarCancellationInterfaces * getInterfaces();
+
     std::shared_ptr<ColumnarCancellation> parent;
     const ColumnarCancellationInterfaces * interfaces;
     void * token;
