@@ -405,10 +405,9 @@ void Region::maybeWarnMemoryLimitByTable(TMTContext & tmt, const char * from)
     size_t current = real_rss.load() > 0 ? real_rss.load() : 0;
     if unlikely (limit == 0 || current == 0)
         return;
-    /// Region management such as split/merge doesn't change the memory consumed by a table in KVStore.
-    /// The only cases memory is reduced in a table is removing regions, applying snaps and commiting txns.
-    /// The only cases memory is increased in a table is inserting kv pairs and applying snaps.
-    /// So, we only print once for a table, until one memory reduce event will happen.
+    // A split moves entries within the table's accounting. A merge counts the source entries
+    // and the destination's copies while the source remains bound and alive.
+    // Log once per table until its warning flag is reset.
     if unlikely (current >= limit * 0.9)
     {
         auto table_size = getRegionTableSize();

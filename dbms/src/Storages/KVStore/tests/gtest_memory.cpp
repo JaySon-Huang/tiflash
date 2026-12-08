@@ -209,10 +209,17 @@ TEST(RegionDataMemoryTest, AssignTransfersPayloadAccounting)
 {
     const ScopedKVStoreMemoryTracker memory;
     const auto baseline = memory.flushLocalAndGetKVStoreMemory();
+    const auto table_ctx = createRegionTableCtx();
     auto source = std::make_unique<RegionData>();
-    source->insert(ColumnFamilyType::Default, genKey(1, 1, 1), TiKVValue("payload"));
+    source->insert(
+        ColumnFamilyType::Lock,
+        genKey(1, 1),
+        RecordKVFormat::encodeLockCfValue(RecordKVFormat::CFModifyFlag::PutFlag, "PK", 1, 20));
     const auto payload = static_cast<Int64>(source->dataSize());
-    ASSERT_GT(payload, 0);
+    const auto total = static_cast<Int64>(source->totalSize());
+    ASSERT_GT(total, payload);
+    source->setRegionTableCtx(table_ctx);
+    EXPECT_EQ(table_ctx->table_size.load(), total);
     EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), baseline + payload);
 
     {
@@ -223,8 +230,39 @@ TEST(RegionDataMemoryTest, AssignTransfersPayloadAccounting)
 
         source.reset();
         EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), baseline + payload);
+        EXPECT_EQ(table_ctx->table_size.load(), total);
     }
     EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), baseline);
+    EXPECT_EQ(table_ctx->table_size.load(), 0);
+}
+
+TEST(RegionDataMemoryTest, ClearAllDataKeepsTableAccounting)
+{
+    const ScopedKVStoreMemoryTracker memory;
+    const auto table_ctx = createRegionTableCtx();
+    auto region = RegionBench::makeRegionForTable(1, 1, 0, 10);
+    region->setRegionTableCtx(table_ctx);
+    region->insertDebug(
+        "lock",
+        genKey(1, 1),
+        RecordKVFormat::encodeLockCfValue(RecordKVFormat::CFModifyFlag::PutFlag, "PK", 1, 20));
+    const auto payload = static_cast<Int64>(region->dataSize());
+    const auto total = static_cast<Int64>(region->getData().totalSize());
+    ASSERT_GT(total, payload);
+    EXPECT_EQ(table_ctx->table_size.load(), total);
+    EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), payload);
+
+    region->clearAllData();
+    EXPECT_EQ(region->getRegionTableCtx(), table_ctx);
+    EXPECT_EQ(region->getData().totalSize(), 0);
+    EXPECT_EQ(table_ctx->table_size.load(), 0);
+    EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), 0);
+
+    region->insertDebug("default", genKey(1, 2, 1), TiKVValue("payload"));
+    const auto refill_payload = static_cast<Int64>(region->dataSize());
+    ASSERT_GT(refill_payload, 0);
+    EXPECT_EQ(table_ctx->table_size.load(), refill_payload);
+    EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), refill_payload);
 }
 
 TEST(RegionDataMemoryTest, MergeTracksPayloadFromAnotherThread)
@@ -330,14 +368,19 @@ try
     default_cf.finish_file();
     default_cf.freeze();
     const auto ssts = default_cf.ssts();
+    const auto table_ctx = region->getRegionTableCtx();
+    ASSERT_NE(table_ctx, nullptr);
+    const auto initial_table_size = table_ctx->table_size.load();
     const auto baseline = memory.flushLocalAndGetKVStoreMemory();
     for (int i = 0; i < 3; ++i)
     {
         kvs.handleIngestSST(region_id, {ssts.data(), ssts.size()}, region->appliedIndex() + 1, 1, tmt);
         ASSERT_EQ(region->dataSize(), subthreshold_payload_size);
+        EXPECT_EQ(table_ctx->table_size.load(), initial_table_size + static_cast<Int64>(region->getData().totalSize()));
         EXPECT_EQ(memory.get(), baseline);
         EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), baseline + static_cast<Int64>(region->dataSize()));
         region->removeDebug("default", key);
+        EXPECT_EQ(table_ctx->table_size.load(), initial_table_size);
         EXPECT_EQ(memory.flushLocalAndGetKVStoreMemory(), baseline);
     }
 }
@@ -601,6 +644,9 @@ try
         ASSERT_EQ(region->dataSize(), region->getData().totalSize());
         ASSERT_EQ(new_region->dataSize(), new_region->getData().totalSize());
         region->mergeDataFrom(*new_region);
+        ASSERT_EQ(
+            original_size + new_region->getData().totalSize(),
+            region_table.getTableRegionSize(NullspaceID, table_id));
         ASSERT_EQ(memory.flushLocalAndGetKVStoreMemory() - baseline, expected + new_region->dataSize());
         ASSERT_EQ(region->dataSize(), expected);
         ASSERT_EQ(region->dataSize(), region->getData().totalSize());
@@ -647,9 +693,12 @@ try
         ASSERT_EQ(new_region->dataSize(), str_key2.dataSize() + str_lock_value2.size());
         ASSERT_EQ(new_region->getData().totalSize(), new_region->dataSize() + decoded_lock_size);
         region->mergeDataFrom(*new_region);
-        ASSERT_EQ(original_size, region_table.getTableRegionSize(NullspaceID, table_id));
+        ASSERT_EQ(
+            original_size + new_region->getData().totalSize(),
+            region_table.getTableRegionSize(NullspaceID, table_id));
         ASSERT_EQ(memory.flushLocalAndGetKVStoreMemory() - baseline, expected + new_region->dataSize());
         new_region.reset();
+        ASSERT_EQ(original_size, region_table.getTableRegionSize(NullspaceID, table_id));
         ASSERT_EQ(memory.flushLocalAndGetKVStoreMemory() - baseline, expected);
         ASSERT_EQ(region->dataSize(), expected);
         ASSERT_EQ(region->getData().totalSize(), region->dataSize() + 2 * decoded_lock_size);
