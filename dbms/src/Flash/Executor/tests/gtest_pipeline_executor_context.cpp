@@ -31,16 +31,16 @@ TEST(PipelineCancellationTest, RequestCancellationSurvivesContextCopyAndLateRegi
     context->setCancellationSource(cancellation);
     Context copy(*context);
     size_t calls = 0;
-    copy.addCancellationCallback([&] {
+    copy.addCancellationCallback([&]() noexcept {
         EXPECT_TRUE(copy.isCancelled());
         // Reentrant registration must run immediately, outside the source mutex.
-        context->addCancellationCallback([&] { ++calls; });
+        context->addCancellationCallback([&]() noexcept { ++calls; });
         ++calls;
     });
     cancellation->cancel();
     cancellation->cancel();
     EXPECT_EQ(calls, 2);
-    copy.addCancellationCallback([&] { ++calls; });
+    copy.addCancellationCallback([&]() noexcept { ++calls; });
     EXPECT_EQ(calls, 3);
 }
 
@@ -48,7 +48,7 @@ TEST(PipelineCancellationTest, CallbackRegistrationAndRepeatedCancel)
 {
     PipelineExecutorContext context;
     size_t calls = 0;
-    context.addCancellationCallback([&] {
+    context.addCancellationCallback([&]() noexcept {
         ++calls;
         // Callbacks must run outside the context mutex.
         EXPECT_TRUE(context.isCancelled());
@@ -57,7 +57,7 @@ TEST(PipelineCancellationTest, CallbackRegistrationAndRepeatedCancel)
     context.cancel();
     context.cancel();
     EXPECT_EQ(calls, 1);
-    context.addCancellationCallback([&] { ++calls; });
+    context.addCancellationCallback([&]() noexcept { ++calls; });
     EXPECT_EQ(calls, 2);
 }
 

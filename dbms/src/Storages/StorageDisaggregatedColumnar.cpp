@@ -1403,8 +1403,8 @@ std::vector<RNColumnarReadTaskPtr> RNColumnarReadTask::buildColumnarReadTaskWith
     if (!cancellation)
         cancellation = std::make_shared<ColumnarCancellation>();
     if (exec_context)
-        exec_context->addCancellationCallback([cancellation] { cancellation->cancel(); });
-    context.addCancellationCallback([cancellation] { cancellation->cancel(); });
+        exec_context->addCancellationCallback([cancellation]() noexcept { cancellation->cancel(); });
+    context.addCancellationCallback([cancellation]() noexcept { cancellation->cancel(); });
     SYNC_FOR("columnar_build_registered");
     std::vector<RNColumnarReadTaskPtr> tasks;
     pingcap::kv::Backoffer bo(pingcap::kv::copNextMaxBackoff);

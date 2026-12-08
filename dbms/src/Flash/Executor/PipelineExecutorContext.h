@@ -22,6 +22,7 @@
 #include <Flash/Executor/ResultHandler.h>
 #include <Flash/Executor/ResultQueue_fwd.h>
 #include <Flash/Pipeline/Schedule/Tasks/TaskProfileInfo.h>
+#include <Interpreters/CancellationHook.h>
 #include <Storages/KVStore/Types.h>
 
 #include <atomic>
@@ -116,9 +117,23 @@ public:
 
     void cancel();
 
-    // Callbacks must be non-blocking and must not throw. Registration racing
+    // Callbacks must be non-blocking and are required to be noexcept at compile
+    // time, so cancellation cannot be interrupted halfway. Registration racing
     // with cancellation runs the callback immediately, outside mu.
-    void addCancellationCallback(std::function<void()> callback);
+    template <NoexceptInvocable F>
+    void addCancellationCallback(F && callback)
+    {
+        NoexceptCallback erased(std::forward<F>(callback));
+        {
+            std::lock_guard lock(mu);
+            if (!isCancelled())
+            {
+                cancellation_callbacks.push_back(std::move(erased));
+                return;
+            }
+        }
+        erased();
+    }
 
     ALWAYS_INLINE bool isCancelled() const { return is_cancelled.load(std::memory_order_acquire); }
 
@@ -209,7 +224,7 @@ private:
     std::vector<SharedQueuePtr> shared_queues;
 
     std::vector<OneTimeNotifyFuturePtr> one_time_futures;
-    std::vector<std::function<void()>> cancellation_callbacks;
+    std::vector<NoexceptCallback> cancellation_callbacks;
     std::unordered_map<const Task *, String> active_tasks;
     std::chrono::steady_clock::time_point cancelled_at;
 };

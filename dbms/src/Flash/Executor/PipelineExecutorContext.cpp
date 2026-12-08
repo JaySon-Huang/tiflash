@@ -261,7 +261,7 @@ void PipelineExecutorContext::cancel()
     bool origin_value = false;
     if (is_cancelled.compare_exchange_strong(origin_value, true, std::memory_order_release))
     {
-        std::vector<std::function<void()>> callbacks;
+        std::vector<NoexceptCallback> callbacks;
         {
             std::lock_guard lock(mu);
             cancelled_at = std::chrono::steady_clock::now();
@@ -296,19 +296,6 @@ void PipelineExecutorContext::cancel()
                 .keyspace_id = getKeyspaceID(),
                 .resource_group_name = resource_group_name});
     }
-}
-
-void PipelineExecutorContext::addCancellationCallback(std::function<void()> callback)
-{
-    {
-        std::lock_guard lock(mu);
-        if (!isCancelled())
-        {
-            cancellation_callbacks.push_back(std::move(callback));
-            return;
-        }
-    }
-    callback();
 }
 
 ResultQueuePtr PipelineExecutorContext::toConsumeMode(size_t queue_size)

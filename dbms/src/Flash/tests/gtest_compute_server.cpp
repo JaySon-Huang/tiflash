@@ -1172,7 +1172,7 @@ try
             , work(std::move(work_))
         {
             auto cancellation = std::make_shared<ColumnarCancellation>();
-            exec_context.addCancellationCallback([cancellation] { cancellation->cancel(); });
+            exec_context.addCancellationCallback([cancellation]() noexcept { cancellation->cancel(); });
             pool = RNColumnarReadTask::createForCancellationTest(cancellation);
             setHeader(header);
         }

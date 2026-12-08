@@ -279,7 +279,7 @@ TEST(ColumnarCancellationTest, CancelExecutingMaterializationDrainsExecutor)
 
     PipelineExecutorContext context;
     auto cancellation = std::make_shared<ColumnarCancellation>();
-    context.addCancellationCallback([cancellation] { cancellation->cancel(); });
+    context.addCancellationCallback([cancellation]() noexcept { cancellation->cancel(); });
     auto pool = RNColumnarReadTask::createForCancellationTest(cancellation);
     auto work = std::make_shared<RNColumnarReaderWork>(RNColumnarReaderPlan{1, 1, 1, {}});
     work->state = RNColumnarReaderMaterializeState::Creating;
@@ -320,7 +320,7 @@ TEST(ColumnarCancellationTest, PrefetchRetainsExecutorUntilItStops)
         SCOPED_TRACE(cancel_query);
         PipelineExecutorContext context;
         auto cancellation = std::make_shared<ColumnarCancellation>();
-        context.addCancellationCallback([cancellation] { cancellation->cancel(); });
+        context.addCancellationCallback([cancellation]() noexcept { cancellation->cancel(); });
         auto pool = RNColumnarReadTask::createForCancellationTest(cancellation, &context);
         std::weak_ptr<RNColumnarReadTask> weak_pool = pool;
         auto sync = SyncPointCtl::enableInScope("columnar_reader_create");

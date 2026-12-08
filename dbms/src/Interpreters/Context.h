@@ -377,10 +377,13 @@ public:
     bool isCancelled() const { return (cancellation_source && cancellation_source->isCancelled()) || is_cancelled(); }
     void setCancellationHook(CancellationHook cancellation_hook) { is_cancelled = cancellation_hook; }
     void setCancellationSource(std::shared_ptr<CancellationSource> source) { cancellation_source = std::move(source); }
-    void addCancellationCallback(std::function<void()> callback) const
+
+    // The callback must be noexcept: it is rejected at compile time otherwise.
+    template <NoexceptInvocable F>
+    void addCancellationCallback(F && callback) const
     {
         if (cancellation_source)
-            cancellation_source->addCallback(std::move(callback));
+            cancellation_source->addCallback(std::forward<F>(callback));
     }
 
     /// List all queries.

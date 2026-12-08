@@ -63,7 +63,9 @@ public:
     ColumnarCancellation(const ColumnarCancellation &) = delete;
     ColumnarCancellation & operator=(const ColumnarCancellation &) = delete;
 
-    void cancel()
+    // The Rust side never throws a C++ exception (a panic would abort), so this
+    // can be registered as a noexcept cancellation callback.
+    void cancel() noexcept
     {
         cancelled.store(true, std::memory_order_release);
         interfaces->cancel(token);
